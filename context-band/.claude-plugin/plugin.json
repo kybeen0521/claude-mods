@@ -1,0 +1,14 @@
+{
+  "name": "context-band",
+  "version": "0.3.0",
+  "description": "오른쪽 패널(세션·컨텍스트·에이전트·작업·세컨드브레인), 패널이 없을 때만 입력창 위 요약 띠",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "secondBrainPath": {
+      "type": "string",
+      "title": "세컨드브레인 폴더",
+      "description": "문서 수와 확장자 비율을 셀 폴더의 절대 경로(~/ 허용). 비우면 패널에 '경로 설정 필요'만 표시",
+      "default": ""
+    }
+  }
+}

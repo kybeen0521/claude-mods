@@ -1,0 +1,14 @@
+{
+  "name": "claude-mods",
+  "description": "Claude Code mod 모음",
+  "owner": {
+    "name": "kybeen0521"
+  },
+  "plugins": [
+    {
+      "name": "context-band",
+      "source": "./context-band",
+      "description": "오른쪽 패널(세션·컨텍스트·사용량·확장·에이전트·작업·세컨드브레인)과 사용량 경고"
+    }
+  ]
+}
