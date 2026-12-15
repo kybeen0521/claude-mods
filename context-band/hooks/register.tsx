@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { AgentRow, BrainSnapshot, CtxRow, FileRow, McpRow, TodoRow } from '../types'
 import {
@@ -29,8 +29,9 @@ const agents = atom({ plugin: 'context-band', key: 'agents' } as const, [], { sh
 const files = atom({ plugin: 'context-band', key: 'files' } as const, [], { shape: 'files-1' })
 const todos = atom({ plugin: 'context-band', key: 'todos' } as const, [], { shape: 'todos-1' })
 const brain = atom({ plugin: 'context-band', key: 'brain' } as const, null, { shape: 'brain-1' })
-const breakdown = atom({ plugin: 'context-band', key: 'breakdown' } as const, null, { shape: 'breakdown-2' })
+const breakdown = atom({ plugin: 'context-band', key: 'breakdown' } as const, null, { shape: 'breakdown-3' })
 const warned = atom({ plugin: 'context-band', key: 'warned' } as const, [], { shape: 'warned-1' })
+const view = atom({ plugin: 'context-band', key: 'view' } as const, 'main', { shape: 'view-2' })
 
 // 글자·테두리·태그·체크박스는 테마 키만 쓴다 (라이트/다크는 앱·/theme이 정함)
 const TEXT = 'text'
@@ -123,8 +124,13 @@ async function refreshBreakdown($: EngineInterface) {
     .map(c => ({ name: c.name, tokens: c.tokens, color: c.color, kind: c.kind as CtxRow['kind'] }))
   const byServer = new Map<string, McpRow>()
   for (const t of b.mcpTools ?? []) {
-    const row = byServer.get(t.serverName) ?? { server: t.serverName, tools: 0, tokens: 0 }
-    byServer.set(t.serverName, { ...row, tools: row.tools + 1, tokens: row.tokens + t.tokens })
+    const row = byServer.get(t.serverName) ?? { server: t.serverName, tools: 0, tokens: 0, toolList: [] }
+    byServer.set(t.serverName, {
+      ...row,
+      tools: row.tools + 1,
+      tokens: row.tokens + t.tokens,
+      toolList: [...row.toolList, { name: t.name, tokens: t.tokens }],
+    })
   }
   const sk = b.skills
   await update($, breakdown, () => ({
@@ -367,10 +373,10 @@ export const register: Register = (on, options) => {
   // ── 오른쪽 패널 ────────────────────────────────────────────────
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Progress } = $.ui.resolve(e)
+    const { Box, Text, Progress, Button } = $.ui.resolve(e)
     const isTerm = e.surface === 'terminal'
 
-    const [cwd, repo, home, model, usage, now, points, ctxRows, agentList, fileList, todoList, snap] = await Promise.all([
+    const [cwd, repo, home, model, usage, now, points, ctxRows, agentList, fileList, todoList, snap, screen] = await Promise.all([
       $.session.cwd(),
       $.session.repo().catch(() => null),
       $.env.get('HOME'),
@@ -383,6 +389,7 @@ export const register: Register = (on, options) => {
       read($, files),
       read($, todos),
       read($, brain),
+      read($, view),
     ])
     const inner = Math.max(10, e.props.bodyColumns - 4)
     const isWidget = e.props.placement === 'widget'
@@ -558,7 +565,10 @@ export const register: Register = (on, options) => {
           {skills !== null && (
             <Box flexDirection="column">
               <Box justifyContent="space-between" columnGap={1}>
-                <Text color={TEXT}>{`스킬 ${skills.included}${skills.included !== skills.total ? ` / ${skills.total}` : ''}`}</Text>
+                <Button key="skills-open" plain onPress={() => update($, view, () => 'skills')}>
+                  <Text color={TEXT} underline>{`스킬 ${skills.included}${skills.included !== skills.total ? ` / ${skills.total}` : ''}`}</Text>
+                  <Text color={DIM}>{' 전체 보기 ›'}</Text>
+                </Button>
                 <Text color={DIM}>{`${formatTokens(skills.tokens)} 토큰`}</Text>
               </Box>
               <Text color={DIM} wrap="truncate-end">
@@ -582,7 +592,14 @@ export const register: Register = (on, options) => {
           )}
           <Box flexDirection="column">
             <Box justifyContent="space-between" columnGap={1}>
-              <Text color={TEXT}>{`MCP 서버 ${mcpList.length}`}</Text>
+              {mcpList.length === 0 ? (
+                <Text color={TEXT}>{`MCP 서버 ${mcpList.length}`}</Text>
+              ) : (
+                <Button key="mcp-open" plain onPress={() => update($, view, () => 'mcp')}>
+                  <Text color={TEXT} underline>{`MCP 서버 ${mcpList.length}`}</Text>
+                  <Text color={DIM}>{' 전체 보기 ›'}</Text>
+                </Button>
+              )}
               <Text color={DIM}>{`도구 ${mcpList.reduce((n, m) => n + m.tools, 0)}`}</Text>
             </Box>
             {mcpList.length === 0 ? (
@@ -599,6 +616,72 @@ export const register: Register = (on, options) => {
             )}
           </Box>
         </Box>,
+      )
+    }
+
+    // 전체 목록 화면(스킬·에이전트·MCP): 링크로 들어오고 ‹ 돌아가기로 나간다. 목록 부분만 스크롤
+    const listScreen = (summary: string, empty: string, rows: RenderChildren[]) => (
+      <Box flexDirection="column" rowGap={isTerm ? 0 : 1}>
+        <Box justifyContent="space-between" columnGap={1}>
+          <Button key="list-back" plain hotkey="b" onPress={() => update($, view, () => 'main')}>
+            ‹ 돌아가기
+          </Button>
+          <Text color={DIM}>{summary}</Text>
+        </Box>
+        {rows.length === 0 ? (
+          <Text color={DIM}>{empty}</Text>
+        ) : (
+          <Box flexDirection="column" overflowY="scroll" paddingRight={isTerm ? 3 : 0}>
+            {rows}
+          </Box>
+        )}
+      </Box>
+    )
+    const row = (left: string, right: string, isDim = false) => (
+      <Box justifyContent="space-between" columnGap={1}>
+        <Text color={isDim ? DIM : TEXT} wrap="truncate-end">
+          {left}
+        </Text>
+        <Text color={DIM}>{right}</Text>
+      </Box>
+    )
+    if (screen === 'skills') {
+      const list = (skills?.list ?? []).slice().sort((x, y) => y.tokens - x.tokens || x.name.localeCompare(y.name))
+      return listScreen(
+        skills === null ? '' : `스킬 ${list.length}개 · ${formatTokens(skills.tokens)} 토큰`,
+        '스킬 목록은 첫 턴이 끝난 뒤에 나옵니다',
+        list.map(k => row(k.name, `${SOURCE_KO[k.source] ?? k.source} · ${formatTokens(k.tokens)}`)),
+      )
+    }
+    if (screen === 'mcp') {
+      const tools = mcpList.reduce((n, m) => n + m.tools, 0)
+      return listScreen(
+        `서버 ${mcpList.length}개 · 도구 ${tools}개`,
+        '컨텍스트에 올라간 MCP 도구 없음',
+        mcpList.flatMap(m => [
+          row(m.server, `${m.tools}개 · ${formatTokens(m.tokens)}`),
+          ...(m.toolList ?? [])
+            .slice()
+            .sort((x, y) => y.tokens - x.tokens || x.name.localeCompare(y.name))
+            .map(t => row(`  ${t.name}`, formatTokens(t.tokens), true)),
+        ]),
+      )
+    }
+    if (screen === 'agents') {
+      const done = agentList.filter(a => a.status === 'done').length
+      return listScreen(
+        `에이전트 ${agentList.length}개 · 완료 ${done}`,
+        '아직 없음',
+        agentList
+          .slice()
+          .reverse()
+          .map(a =>
+            row(
+              a.name,
+              `${STATUS_KO[a.status]} · ${formatClock((a.endedAt ?? now) - a.startedAt)} · 요청 ${a.steps}`,
+              a.status === 'done',
+            ),
+          ),
       )
     }
 
@@ -639,6 +722,11 @@ export const register: Register = (on, options) => {
               />
             )
           })}
+          <Button key="agents-open" plain onPress={() => update($, view, () => 'agents')}>
+            <Text color={DIM} underline>
+              {agentList.length > shownAgents.length ? `전체 ${agentList.length}개 보기 ›` : '전체 보기 ›'}
+            </Text>
+          </Button>
         </Box>
       ),
     )

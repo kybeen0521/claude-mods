@@ -28,8 +28,8 @@ export type CtxRow = { name: string; tokens: number; color: string; kind: 'used'
 /** 스킬 하나: 이름, 출처(plugin·userSettings·built-in…), 토큰. */
 export type SkillRow = { name: string; source: string; tokens: number }
 
-/** MCP 서버 하나: 컨텍스트에 올라간 도구 수와 토큰. */
-export type McpRow = { server: string; tools: number; tokens: number }
+/** MCP 서버 하나: 컨텍스트에 올라간 도구 수와 토큰, 도구별 목록. */
+export type McpRow = { server: string; tools: number; tokens: number; toolList: { name: string; tokens: number }[] }
 
 /** 턴마다 잰 컨텍스트 항목별 내역과 그 아래 목록(스킬·MCP). */
 export type CtxBreakdown = {
@@ -50,6 +50,8 @@ declare module 'claude-code' {
       breakdown: Shaped<CtxBreakdown | null>
       /** 이미 띄운 경고 키(같은 경고를 두 번 띄우지 않도록) */
       warned: Shaped<string[]>
+      /** 패널 화면: 카드 모음(main) 또는 전체 목록(skills·agents·mcp) */
+      view: Shaped<'main' | 'skills' | 'agents' | 'mcp'>
     }
   }
 }

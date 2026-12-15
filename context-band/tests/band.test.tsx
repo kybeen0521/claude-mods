@@ -174,6 +174,18 @@ test('패널: 수정한 파일, 줄 수, 할 일, 에이전트가 쌓인다', as
   expect((await ui.find({ type: 'Text', text: /^1 \/ 1$/ }))?.text).toBe('1 / 1')
   expect(await ui.find({ text: /완료/ })).toBeDefined()
   await ui.unmount()
+
+  // 에이전트 전체 보기 → 목록 → 돌아가기
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'agents-open' })
+    expect(await ui.find({ text: /^에이전트 1개 · 완료 1$/ })).toBeDefined()
+    expect(await ui.find({ text: /^완료 · .+ · 요청 \d+$/ })).toBeDefined()
+    expect(await ui.find({ text: /a\.ts/ })).toBeUndefined()
+    await ui.press({ key: 'list-back' })
+    expect(await ui.find({ text: /a\.ts/ })).toBeDefined()
+    await ui.unmount()
+  }
 })
 
 test(
@@ -273,4 +285,65 @@ test('경고: 기준선을 처음 넘을 때 한 번만, 90을 넘으면 80은 �
   await measure(20, 95) // 컴팩트로 내려감
   await measure(90, 95)
   expect(sent.length).toBe(3)
+})
+
+test('패널: 스킬 링크를 누르면 전체 목록, 돌아가기로 카드 화면', async ($, on) => {
+  const skillFrontmatter = Array.from({ length: 14 }, (_, i) => ({
+    name: `skill-${String(i + 1).padStart(2, '0')}`,
+    source: i % 2 === 0 ? 'plugin' : 'userSettings',
+    tokens: 100 + i * 10,
+  }))
+  engine(on, [], {
+    categories: [{ name: 'Messages', tokens: 60_000, color: 'permission', isDeferred: false, kind: 'used' }],
+    rawMaxTokens: 200_000,
+    mcpTools: [],
+    skills: { totalSkills: 14, includedSkills: 14, tokens: 2310, skillFrontmatter },
+  })
+  await $.session.measure({
+    context: { tokens: 70_000, window: 200_000, percent: 35 },
+    rateLimits: [],
+    changed: ['context'],
+  } as never)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ text: /^skill-01$/ })).toBeUndefined()
+    await ui.press({ key: 'skills-open' })
+    expect(await ui.find({ text: /^skill-01$/ })).toBeDefined()
+    expect(await ui.find({ text: /^skill-14$/ })).toBeDefined()
+    expect(await ui.find({ text: /^스킬 14개 · 2k 토큰$/ })).toBeDefined()
+    expect(await ui.find({ text: /^MCP 서버/ })).toBeUndefined()
+    await ui.press({ key: 'list-back' })
+    expect(await ui.find({ text: /^MCP 서버 0$/ })).toBeDefined()
+    expect(await ui.find({ text: /^skill-01$/ })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('패널: MCP 서버 링크를 누르면 서버별 도구 목록', async ($, on) => {
+  engine(on, [], {
+    categories: [{ name: 'Messages', tokens: 60_000, color: 'permission', isDeferred: false, kind: 'used' }],
+    rawMaxTokens: 200_000,
+    mcpTools: [
+      { name: 'search', serverName: 'github', tokens: 500 },
+      { name: 'read', serverName: 'github', tokens: 700 },
+      { name: 'fetch', serverName: 'Notion', tokens: 300 },
+    ],
+  })
+  await $.session.measure({
+    context: { tokens: 70_000, window: 200_000, percent: 35 },
+    rateLimits: [],
+    changed: ['context'],
+  } as never)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ text: /^\s*search$/ })).toBeUndefined()
+    await ui.press({ key: 'mcp-open' })
+    expect(await ui.find({ text: /^서버 2개 · 도구 3개$/ })).toBeDefined()
+    expect(await ui.find({ text: /^github$/ })).toBeDefined()
+    expect(await ui.find({ text: /^\s*search$/ })).toBeDefined()
+    expect(await ui.find({ text: /^\s*fetch$/ })).toBeDefined()
+    await ui.press({ key: 'list-back' })
+    expect(await ui.find({ text: /^MCP 서버 2$/ })).toBeDefined()
+    await ui.unmount()
+  }
 })

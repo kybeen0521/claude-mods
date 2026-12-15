@@ -1,6 +1,6 @@
 {
   "name": "context-band",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "오른쪽 패널(세션·컨텍스트·에이전트·작업·세컨드브레인), 패널이 없을 때만 입력창 위 요약 띠",
   "types": "./types/index.d.ts",
   "userConfig": {
