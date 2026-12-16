@@ -116,7 +116,7 @@ test('패널: 경로가 비어 있으면 세컨드브레인에 "경로 설정 �
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect((await ui.find({ type: 'Text', text: /경로 설정 필요/ }))?.text).toBe('경로 설정 필요')
-    expect((await ui.find({ type: 'Text', text: /claude-opus-5-5/ }))?.text).toBe('claude-opus-5-5')
+    expect((await ui.find({ type: 'Text', text: /claude-opus-5-5/ }))?.text.trim()).toBe('claude-opus-5-5')
     expect((await ui.find({ type: 'Text', text: /^2:05$/ }))?.text).toBe('2:05')
     expect(await ui.find({ text: /^~\/proj\/sub$/ })).toBeDefined()
     expect(await ui.find({ text: /루트 ~\/proj/ })).toBeDefined()
@@ -346,4 +346,37 @@ test('패널: MCP 서버 링크를 누르면 서버별 도구 목록', async ($,
     expect(await ui.find({ text: /^MCP 서버 2$/ })).toBeDefined()
     await ui.unmount()
   }
+})
+
+test('패널: 모델·Effort 드롭다운은 누르면 펼쳐지고, 고르면 접히며 /model·/effort를 실행한다', async ($, on) => {
+  engine(on)
+  const ran: string[] = []
+  on('command.run', (_, e) => {
+    const c = e as { command: string; args: string }
+    ran.push(`/${c.command} ${c.args}`)
+    return { text: '' }
+  })
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ text: /모델 Opus ▾/ })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'model-opt-sonnet' })).toBeUndefined()
+    await ui.press({ key: 'model-pick' })
+    expect(await ui.find({ type: 'Button', key: 'model-opt-sonnet' })).toBeDefined()
+    // 머리를 다시 누르면 접힌다
+    await ui.press({ key: 'model-pick' })
+    expect(await ui.find({ type: 'Button', key: 'model-opt-sonnet' })).toBeUndefined()
+    await ui.unmount()
+  }
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'model-pick' })
+  await ui.press({ key: 'model-opt-sonnet' })
+  expect(await ui.find({ type: 'Button', key: 'model-opt-sonnet' })).toBeUndefined()
+  expect(await ui.find({ text: /적용 대기/ })).toBeDefined()
+  await ui.press({ key: 'effort-pick' })
+  expect(await ui.find({ type: 'Button', key: 'model-opt-opus' })).toBeUndefined()
+  await ui.press({ key: 'effort-opt-max' })
+  expect(await ui.find({ type: 'Button', key: 'effort-opt-max' })).toBeUndefined()
+  expect(await ui.find({ text: /Effort max ▾/ })).toBeDefined()
+  expect(ran).toEqual(['/model sonnet', '/effort max'])
+  await ui.unmount()
 })

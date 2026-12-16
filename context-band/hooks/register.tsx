@@ -32,6 +32,8 @@ const brain = atom({ plugin: 'context-band', key: 'brain' } as const, null, { sh
 const breakdown = atom({ plugin: 'context-band', key: 'breakdown' } as const, null, { shape: 'breakdown-3' })
 const warned = atom({ plugin: 'context-band', key: 'warned' } as const, [], { shape: 'warned-1' })
 const view = atom({ plugin: 'context-band', key: 'view' } as const, 'main', { shape: 'view-2' })
+const effort = atom({ plugin: 'context-band', key: 'effort' } as const, null, { shape: 'effort-1' })
+const picker_ = atom({ plugin: 'context-band', key: 'picker' } as const, null, { shape: 'picker-1' })
 
 // 글자·테두리·태그·체크박스는 테마 키만 쓴다 (라이트/다크는 앱·/theme이 정함)
 const TEXT = 'text'
@@ -51,6 +53,19 @@ const SOURCE_KO: Record<string, string> = {
   syncedSkills: '동기화',
 }
 const STATUS_KO = { done: '완료', running: '실행 중', waiting: '대기' } as const
+const MODEL_OPTIONS = [
+  { value: 'fable', label: 'Fable' },
+  { value: 'opus', label: 'Opus' },
+  { value: 'sonnet', label: 'Sonnet' },
+  { value: 'haiku', label: 'Haiku' },
+] as const
+const EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/** 모델 id(claude-opus-5-5 등)를 /model 별칭으로. 모르는 모델은 null */
+function modelAlias(model: string): string | null {
+  const m = model.toLowerCase()
+  return MODEL_OPTIONS.find(o => m.includes(o.value))?.value ?? null
+}
 
 async function addFile(
   $: EngineInterface,
@@ -154,11 +169,17 @@ export const register: Register = (on, options) => {
   // 모듈 변수는 리로드 때 초기화돼도 괜찮은 것만 (패널 열기 요청 중복 방지용)
   let isPaneRequested = false
   let isClosedByPerson = false
+  // 모델을 골랐지만 /model이 아직 실행되지 않은 동안(세션이 바쁠 때) 보여 줄 값
+  let pendingModel: string | null = null
 
   // ── 데이터 수집 ────────────────────────────────────────────────
 
   on('turn.step', async function* ($, e, next) {
     const result = yield* next(e)
+    if (e.agentId === undefined && e.effort !== undefined) {
+      const level = String(e.effort)
+      if ((await read($, effort)) !== level) await update($, effort, () => level)
+    }
     if (e.agentId !== undefined) {
       const id = e.agentId
       await update($, agents, list =>
@@ -299,6 +320,10 @@ export const register: Register = (on, options) => {
     $.clock.every(60_000, () => scanBrain($, brainPath))
     void scanBrain($, brainPath)
     void refreshBreakdown($)
+    if ((await read($, effort)) === null) {
+      const set = (await $.settings.read().catch(() => ({}))) as { effortLevel?: unknown }
+      if (typeof set.effortLevel === 'string') await update($, effort, () => set.effortLevel as string)
+    }
     return next(e)
   })
 
@@ -391,6 +416,7 @@ export const register: Register = (on, options) => {
       read($, brain),
       read($, view),
     ])
+    const level = await read($, effort)
     const inner = Math.max(10, e.props.bodyColumns - 4)
     const isWidget = e.props.placement === 'widget'
 
@@ -484,16 +510,75 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
+    // 드롭다운: 머리 버튼을 누르면 목록이 펼쳐지고, 고르거나 다시 누르면 접힌다
+    const openPicker = await read($, picker_)
+    const curModel = modelAlias(model) ?? model
+    if (pendingModel !== null && pendingModel === curModel) pendingModel = null
+    const shownModel = pendingModel ?? curModel
+    const modelOptions = [
+      ...MODEL_OPTIONS,
+      ...(modelAlias(model) === null ? [{ value: model, label: model }] : []),
+    ]
+    const modelNote = pendingModel !== null ? '적용 대기' : model
+    const effortOptions = [
+      ...EFFORT_OPTIONS.map(v => ({ value: v, label: v })),
+      ...(level !== null && !(EFFORT_OPTIONS as readonly string[]).includes(level) ? [{ value: level, label: level }] : []),
+    ]
+    const picker = (
+      id: 'model' | 'effort',
+      label: string,
+      options: readonly { value: string; label: string }[],
+      value: string | null,
+      note: string | null,
+      onPick: (v: string) => void,
+    ) => {
+      const isOpen = openPicker === id
+      const current = options.find(o => o.value === value)?.label ?? value ?? '—'
+      return (
+        <Box flexDirection="column">
+          <Button
+            key={`${id}-pick`}
+            plain
+            onPress={() => update($, picker_, p => (p === id ? null : id))}
+          >
+            <Text color={DIM}>{`${label} `}</Text>
+            <Text color={TEXT} bold>{current}</Text>
+            <Text color={DIM}>{` ${isOpen ? '▴' : '▾'}`}</Text>
+            {note !== null && <Text color={DIM}>{`  ${note}`}</Text>}
+          </Button>
+          {isOpen && (
+            <Box flexDirection="column" paddingLeft={2}>
+              {options.map(o => (
+                <Button
+                  key={`${id}-opt-${o.value}`}
+                  plain
+                  onPress={async () => {
+                    await update($, picker_, () => null)
+                    onPick(o.value)
+                  }}
+                >
+                  <Text color={o.value === value ? TEXT : DIM}>{`${o.value === value ? '●' : '○'} ${o.label}`}</Text>
+                </Button>
+              ))}
+            </Box>
+          )}
+        </Box>
+      )
+    }
     const sessionCard = card(
       '세션',
       null,
       <Box flexDirection="column" rowGap={isTerm ? 0 : 1}>
-        <Box columnGap={1}>
-          <Text color={DIM}>모델</Text>
-          <Text color={TEXT} wrap="truncate-end">
-            {model}
-          </Text>
-        </Box>
+        {picker('model', '모델', modelOptions, shownModel, modelNote, v => {
+          if (v === curModel) return
+          pendingModel = v
+          void $.command.run({ command: 'model', args: v })
+        })}
+        {picker('effort', 'Effort', effortOptions, level, null, v => {
+          if (v === level) return
+          void update($, effort, () => v)
+          void $.command.run({ command: 'effort', args: v })
+        })}
         <Box columnGap={1}>
           <Text color={DIM}>폴더</Text>
           <Text color={TEXT} wrap="truncate-start">

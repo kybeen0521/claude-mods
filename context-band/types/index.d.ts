@@ -52,6 +52,10 @@ declare module 'claude-code' {
       warned: Shaped<string[]>
       /** 패널 화면: 카드 모음(main) 또는 전체 목록(skills·agents·mcp) */
       view: Shaped<'main' | 'skills' | 'agents' | 'mcp'>
+      /** 메인 루프의 현재 Effort(low~max 또는 숫자 문자열). 모르면 null */
+      effort: Shaped<string | null>
+      /** 펼쳐진 드롭다운(model·effort), 없으면 null */
+      picker: Shaped<'model' | 'effort' | null>
     }
   }
 }
